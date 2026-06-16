@@ -39,6 +39,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--num-workers", type=int, default=0)
     parser.add_argument("--device", default="auto", help="auto, cpu, cuda, mps, or cuda:0.")
     parser.add_argument("--checkpoint-dir", type=Path, default=Path("outputs/checkpoints"))
+    parser.add_argument("--resume", type=Path, default=None, help="Checkpoint path to resume training from.")
     parser.add_argument("--loss-curve", type=Path, default=Path("outputs/loss_curve.png"))
     return parser.parse_args()
 
@@ -78,11 +79,24 @@ def train() -> None:
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
     loss_curve_path = root / args.loss_curve if not args.loss_curve.is_absolute() else args.loss_curve
 
+    start_epoch = 1
+    end_epoch = args.epochs
+    if args.resume is not None:
+        resume_path = root / args.resume if not args.resume.is_absolute() else args.resume
+        checkpoint = torch.load(resume_path, map_location=device)
+        model.load_state_dict(checkpoint["model_state_dict"])
+        if "optimizer_state_dict" in checkpoint:
+            optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+        last_epoch = int(checkpoint.get("epoch", 0))
+        start_epoch = last_epoch + 1
+        end_epoch = last_epoch + args.epochs
+        print(f"Resumed from {resume_path} at epoch {last_epoch}")
+
     epoch_losses: list[float] = []
     print(f"Device: {device}")
     print(f"Samples: {len(dataset)}")
 
-    for epoch in range(1, args.epochs + 1):
+    for epoch in range(start_epoch, end_epoch + 1):
         model.train()
         running_loss = 0.0
         running_acc = 0.0
@@ -125,7 +139,7 @@ def train() -> None:
         )
 
         print(
-            f"Epoch {epoch:03d}/{args.epochs:03d} "
+            f"Epoch {epoch:03d}/{end_epoch:03d} "
             f"loss={avg_loss:.4f} "
             f"acc={avg_acc:.4f} "
             f"dice={avg_dice:.4f} "
